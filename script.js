@@ -180,6 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
       installBtn.textContent = 'Install';
       showToast('Removed from your device');
     } else {
+      triggerApkDownload();
       installBtn.textContent = 'Installing...';
       installBtn.disabled = true;
       setTimeout(() => {
