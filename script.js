@@ -21,6 +21,157 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 2400);
   }
 
+  // Google Identity Services (One Tap) for profile avatar & account menu
+  const GOOGLE_CLIENT_ID = '366972813861-q3bam2n0audio6jc7b2q61aebfchlog6.apps.googleusercontent.com';
+  const avatarBtn = document.getElementById('avatarBtn');
+  const avatarCircle = document.getElementById('avatarCircle');
+  const accountMenu = document.getElementById('accountMenu');
+  const menuAvatar = document.getElementById('menuAvatar');
+  const menuName = document.getElementById('menuName');
+  const menuEmail = document.getElementById('menuEmail');
+  const switchAccountBtn = document.getElementById('switchAccountBtn');
+  const signOutBtn = document.getElementById('signOutBtn');
+
+  const defaultAvatarSvg =
+    '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">' +
+    '<circle cx="12" cy="8" r="4"></circle>' +
+    '<path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"></path></svg>';
+
+  function renderAvatarInto(el, email, picture) {
+    if (!el) return;
+    if (picture) {
+      const img = document.createElement('img');
+      img.src = picture;
+      img.alt = email || 'Account';
+      img.referrerPolicy = 'no-referrer';
+      img.style.cssText = 'width:100%;height:100%;border-radius:50%;object-fit:cover;display:block;';
+      el.innerHTML = '';
+      el.appendChild(img);
+    } else if (email) {
+      el.textContent = email.trim().charAt(0).toUpperCase();
+    }
+  }
+
+  function setAvatarFromUser(email, picture, name) {
+    renderAvatarInto(avatarCircle, email, picture);
+    renderAvatarInto(menuAvatar, email, picture);
+    if (menuName) menuName.textContent = name || email || '';
+    if (menuEmail) menuEmail.textContent = email || '';
+
+    if (picture) localStorage.setItem('userAvatarPicture', picture);
+    if (name) localStorage.setItem('userName', name);
+    if (email) {
+      localStorage.setItem('userEmail', email);
+      localStorage.setItem('userAvatarLetter', email.trim().charAt(0).toUpperCase());
+    }
+  }
+
+  function decodeJwtPayload(token) {
+    const base64Url = token.split('.')[1];
+    const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
+    const json = decodeURIComponent(
+      atob(base64)
+        .split('')
+        .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
+        .join('')
+    );
+    return JSON.parse(json);
+  }
+
+  const savedEmail = localStorage.getItem('userEmail');
+  const savedPicture = localStorage.getItem('userAvatarPicture');
+  const savedName = localStorage.getItem('userName');
+  if (savedEmail || savedPicture) {
+    setAvatarFromUser(savedEmail, savedPicture, savedName);
+  }
+
+  let gisInitialized = false;
+
+  function initGoogleOneTap() {
+    if (
+      gisInitialized ||
+      !window.google?.accounts?.id ||
+      GOOGLE_CLIENT_ID.startsWith('YOUR_GOOGLE_CLIENT_ID')
+    ) {
+      return;
+    }
+
+    window.google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: (response) => {
+        try {
+          const payload = decodeJwtPayload(response.credential);
+          if (payload.email || payload.picture) {
+            setAvatarFromUser(payload.email, payload.picture, payload.name);
+            showToast(`Signed in as ${payload.email}`);
+          }
+        } catch {
+          // Ignore malformed token
+        }
+      },
+      auto_select: true,
+    });
+    gisInitialized = true;
+
+    if (!localStorage.getItem('userEmail')) {
+      window.google.accounts.id.prompt();
+    }
+  }
+
+  window.addEventListener('load', initGoogleOneTap);
+
+  function closeAccountMenu() {
+    if (accountMenu) accountMenu.hidden = true;
+    if (avatarBtn) avatarBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  if (avatarBtn) {
+    avatarBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (localStorage.getItem('userEmail') && accountMenu) {
+        const isHidden = accountMenu.hidden;
+        accountMenu.hidden = !isHidden;
+        avatarBtn.setAttribute('aria-expanded', String(isHidden));
+      } else {
+        initGoogleOneTap();
+        if (window.google?.accounts?.id && gisInitialized) {
+          window.google.accounts.id.prompt();
+        }
+      }
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (accountMenu && !accountMenu.hidden && !accountMenu.contains(e.target) && e.target !== avatarBtn) {
+      closeAccountMenu();
+    }
+  });
+
+  if (switchAccountBtn) {
+    switchAccountBtn.addEventListener('click', () => {
+      closeAccountMenu();
+      initGoogleOneTap();
+      if (window.google?.accounts?.id && gisInitialized) {
+        window.google.accounts.id.prompt();
+      }
+    });
+  }
+
+  if (signOutBtn) {
+    signOutBtn.addEventListener('click', () => {
+      localStorage.removeItem('userEmail');
+      localStorage.removeItem('userName');
+      localStorage.removeItem('userAvatarPicture');
+      localStorage.removeItem('userAvatarLetter');
+      if (avatarCircle) avatarCircle.innerHTML = defaultAvatarSvg;
+      closeAccountMenu();
+      if (window.google?.accounts?.id) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+      showToast('Signed out');
+    });
+  }
+
   // Install button
   const installBtn = document.getElementById('installBtn');
   installBtn.addEventListener('click', () => {
